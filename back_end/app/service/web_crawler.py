@@ -13,11 +13,11 @@ class WebCrawler:
         self.max_depth = max_depth
         self.delay = delay
         self.visited = set()
-        self.ssl_objects = []  # Liste pour stocker les instances ExtractSSL
-        self.scraper = ContentScraper()  # Instance du scraper
+        self.ssl_objects = []  # List for storing ExtractSSL instances
+        self.scraper = ContentScraper()  # Instance of the scraper
 
     def crawl(self, url=None, depth=1):
-        """Fonction récursive pour parcourir les pages du site"""
+        """Recursive function to crawl the site's pages"""
         if url is None:
             url = self.start_url
 
@@ -27,12 +27,12 @@ class WebCrawler:
         self.visited.add(url)
         print(f"Crawling: {url}")
 
-        # 🔹 Extraction SSL pour cette page
+        # 🔹 Extract SSL information
         ssl_obj = ExtractSSL(url)
         self.ssl_objects.append(ssl_obj)
         print(f"SSL info: {ssl_obj.info.get('common_name', 'N/A')}")
 
-        # 🔹 Requête HTTP pour scraping statique
+        # 🔹 HTTP request for static scraping
         try:
             response = requests.get(url, timeout=5)
             response.raise_for_status()
@@ -42,7 +42,7 @@ class WebCrawler:
 
         soup = BeautifulSoup(response.text, 'html.parser')
 
-        # 🔹 Parcours des liens pour continuer le crawl
+        # 🔹 Follow the links to continue the crawl
         for link in soup.find_all('a', href=True):
             next_url = link['href']
             full_url = urljoin(url, next_url)
@@ -53,15 +53,15 @@ class WebCrawler:
         time.sleep(self.delay)
 
     def get_visited(self):
-        """Retourne la liste des URLs visitées"""
+        """Returns the list of visited URLs"""
         return list(self.visited)
 
     def get_ssl_info(self):
-        """Retourne la liste des certificats SSL collectés"""
+        """Returns the list of collected SSL certificates"""
         return [obj.info for obj in self.ssl_objects]
 
     def run_scraping(self):
-        """Réalise le scraping statique et dynamique sur toutes les pages visitées"""
+        """Performs static and dynamic scraping on all visited pages"""
         all_results = []
 
         visited_pages = self.get_visited()
@@ -83,7 +83,7 @@ class WebCrawler:
         return all_results
 
     def run(self):
-        """Enchaîne le crawl et le scraping et retourne tout en mémoire"""
+        """It performs a crawl and scrape sequence and returns everything to memory."""
         self.crawl()
         results = self.run_scraping()
         return results
@@ -96,7 +96,7 @@ class WebCrawler:
 
 
 if __name__ == "__main__":
-    url_input = input("Entrez l'URL du site à auditer : ")
+    url_input = input("Enter the URL of the site to audit: ")
     crawler = WebCrawler(start_url=url_input, max_depth=2, delay=1)
     results = crawler.run()
     

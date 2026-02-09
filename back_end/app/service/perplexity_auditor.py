@@ -8,24 +8,24 @@ from typing import Dict, Any
 load_dotenv()
 
 class PerplexityAuditor:
-    """Audit RGPD via Perplexity, full mémoire (dict en entrée/sortie)."""
+    """GDPR audit via Perplexity, full memory (dict in input/output)."""
 
-    MAX_MESSAGE_LENGTH = 3500  # Limite par message pour éviter 400
+    MAX_MESSAGE_LENGTH = 3500  # Limit per message to avoid 400 errors
 
     def __init__(self, api_key: str = None):
         self.api_key = api_key or os.getenv("PERPLEXITY_API_KEY")
         if not self.api_key:
-            raise ValueError("⚠️ Variable d’environnement PERPLEXITY_API_KEY non trouvée !")
+            raise ValueError("⚠️ Environment variable PERPLEXITY_API_KEY not found!")
 
     def call_api(self, prompt_payload: Dict[str, Any]) -> str:
-        """Appelle l’API Perplexity et retourne le texte brut."""
+        """Calls the Perplexity API and returns the raw text."""
         url = "https://api.perplexity.ai/chat/completions"
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json"
         }
 
-        # Nettoyage & troncature pour éviter les erreurs 400
+        # Cleaning & truncation to avoid 400 errors
         for msg in prompt_payload.get("messages", []):
             msg["content"] = msg["content"].replace("\x0c", " ")
             if len(msg["content"]) > self.MAX_MESSAGE_LENGTH:
@@ -36,25 +36,25 @@ class PerplexityAuditor:
             response.raise_for_status()
             data = response.json()
         except requests.RequestException as e:
-            raise RuntimeError(f"Erreur lors de l'appel API Perplexity : {e}")
+            raise RuntimeError(f"Error occurred while calling Perplexity API: {e}")
         except json.JSONDecodeError:
-            raise RuntimeError(f"Erreur JSON inattendue depuis Perplexity : {response.text}")
+            raise RuntimeError(f"Unexpected JSON error from Perplexity: {response.text}")
 
-        # Extraction sécurisée du contenu
+        # Secure extraction of content
         if "choices" in data and len(data["choices"]) > 0 and "message" in data["choices"][0]:
             return data["choices"][0]["message"]["content"].strip()
 
-        raise RuntimeError("❌ Aucune réponse valide reçue de l'API.")
+        raise RuntimeError("❌ No valid response received from the API.")
 
     def extract_json(self, text: str) -> Dict[str, Any]:
-        """Extrait un JSON valide même si Perplexity renvoie un texte partiel ou bruité."""
+        """Extracts valid JSON even if Perplexity returns partial or noisy text."""
         if not text:
-            raise ValueError("❌ Réponse vide du modèle.")
+            raise ValueError("❌ Empty response from model.")
 
-        # Supprime les balises parasites
+        # Remove unwanted tags
         clean_text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
 
-        # 1️⃣ Recherche de blocs ```json ... ```
+        # 1️⃣ Search for ```json ... ``` blocks
         matches = re.findall(r"```(?:json)?\s*(.*?)\s*```", clean_text, re.DOTALL)
         candidate = None
 
@@ -65,46 +65,46 @@ class PerplexityAuditor:
                     candidate = block
                     break
 
-        # 2️⃣ Sinon, extraction du premier bloc JSON trouvé
+        # 2️⃣ Otherwise, extract the first JSON block found
         if not candidate:
             match = re.search(r"(\[.*?\]|\{.*?\})", clean_text, re.DOTALL)
             candidate = match.group(1) if match else None
 
         if not candidate:
-            print("=== Réponse brute du modèle (aucun JSON trouvé) ===")
+            print("=== Raw model response (no JSON found) ===")
             print(clean_text[:500])
-            raise ValueError("❌ Aucun JSON valide trouvé dans la réponse.")
+            raise ValueError("❌ No valid JSON found in response.")
 
-        # 3️⃣ Nettoyage des caractères typographiques et spéciaux
+        # 3️⃣ Cleaning typographic and special characters
         candidate = candidate.replace("“", '"').replace("”", '"').replace("’", "'")
 
-        # 4️⃣ Si le JSON est tronqué → on coupe après le dernier '}' ou ']'
+        # 4️⃣ If the JSON is truncated → cut off after the last '}' or ']'
         last_bracket = max(candidate.rfind('}'), candidate.rfind(']'))
         if last_bracket != -1:
             candidate = candidate[:last_bracket + 1]
 
-        # 5️⃣ Tentatives de parsing avec récupération
+        # 5️⃣ Parsing attempts with recovery
         try:
             return json.loads(candidate)
         except json.JSONDecodeError as e:
-            print("⚠️ JSON invalide, tentative de correction automatique...")
-            # Supprime caractères non imprimables
+            print("⚠️ Invalid JSON, attempting automatic recovery...")
+            # Remove non-printable characters
             cleaned = ''.join(c for c in candidate if c.isprintable() or c in "\n\t ")
-            # Retente le parsing jusqu’à la dernière fermeture de bloc
+            # Retry parsing up to the last closing block
             partial = re.sub(r'[^}\]]+$', '', cleaned)
             try:
                 return json.loads(partial)
             except Exception as e2:
-                print("=== Réponse brute non parseable ===")
+                print("=== Raw model response (unparsable) ===")
                 print(text[:500])
-                raise ValueError(f"❌ JSON invalide extrait : {e2}")
+                raise ValueError(f"❌ Invalid JSON extracted: {e2}")
 
     def run(self, prompt_payload: Dict[str, Any]) -> Dict[str, Any]:
-        """Exécute l'audit RGPD via Perplexity et retourne un dict prêt à stocker."""
-        print("🚀 Lancement du PerplexityAuditor (full mémoire)...")
+        """Executes the GDPR audit via Perplexity and returns a dict ready for storage."""
+        print("🚀 Starting PerplexityAuditor (full memory)...")
         response_text = self.call_api(prompt_payload)
         audit_json = self.extract_json(response_text)
-        print("✅ Audit RGPD généré en mémoire.")
+        print("✅ GDPR audit generated in memory.")
         return audit_json
     
     def __repr__(self):

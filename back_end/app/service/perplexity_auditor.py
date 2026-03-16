@@ -36,7 +36,8 @@ class PerplexityAuditor:
             response.raise_for_status()
             data = response.json()
         except requests.RequestException as e:
-            raise RuntimeError(f"Error occurred while calling Perplexity API: {e}")
+            body = response.text if 'response' in dir() else ''
+            raise RuntimeError(f"Error occurred while calling Perplexity API: {e} | Response: {body[:500]}")
         except json.JSONDecodeError:
             raise RuntimeError(f"Unexpected JSON error from Perplexity: {response.text}")
 
@@ -54,7 +55,7 @@ class PerplexityAuditor:
         # Remove unwanted tags
         clean_text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
 
-        # 1️⃣ Search for ```json ... ``` blocks
+        # 1 Search for ```json ... ``` blocks
         matches = re.findall(r"```(?:json)?\s*(.*?)\s*```", clean_text, re.DOTALL)
         candidate = None
 
@@ -65,7 +66,7 @@ class PerplexityAuditor:
                     candidate = block
                     break
 
-        # 2️⃣ Otherwise, extract the first JSON block found
+        # 2️ Otherwise, extract the first JSON block found
         if not candidate:
             match = re.search(r"(\[.*?\]|\{.*?\})", clean_text, re.DOTALL)
             candidate = match.group(1) if match else None
@@ -75,29 +76,36 @@ class PerplexityAuditor:
             print(clean_text[:500])
             raise ValueError("❌ No valid JSON found in response.")
 
-        # 3️⃣ Cleaning typographic and special characters
+        # 3️ Cleaning typographic and special characters
         candidate = candidate.replace("“", '"').replace("”", '"').replace("’", "'")
 
-        # 4️⃣ If the JSON is truncated → cut off after the last '}' or ']'
+        # 4️ If the JSON is truncated → cut off after the last '}' or ']'
         last_bracket = max(candidate.rfind('}'), candidate.rfind(']'))
         if last_bracket != -1:
             candidate = candidate[:last_bracket + 1]
 
-        # 5️⃣ Parsing attempts with recovery
+        # 5️ Parsing attempts with recovery
         try:
             return json.loads(candidate)
-        except json.JSONDecodeError as e:
+        except json.JSONDecodeError:
             print("⚠️ Invalid JSON, attempting automatic recovery...")
-            # Remove non-printable characters
             cleaned = ''.join(c for c in candidate if c.isprintable() or c in "\n\t ")
-            # Retry parsing up to the last closing block
-            partial = re.sub(r'[^}\]]+$', '', cleaned)
-            try:
-                return json.loads(partial)
-            except Exception as e2:
-                print("=== Raw model response (unparsable) ===")
-                print(text[:500])
-                raise ValueError(f"❌ Invalid JSON extracted: {e2}")
+
+            # Find the last complete JSON object and close the array
+            last_obj_end = cleaned.rfind('}')
+            if last_obj_end != -1:
+                partial = cleaned[:last_obj_end + 1]
+                # If it starts with '[', close the array
+                if cleaned.lstrip().startswith('['):
+                    partial = partial + ']'
+                try:
+                    return json.loads(partial)
+                except Exception:
+                    pass
+
+            print("=== Raw model response (unparsable) ===")
+            print(text[:500])
+            raise ValueError("❌ Invalid JSON extracted: response was truncated beyond recovery")
 
     def run(self, prompt_payload: Dict[str, Any]) -> Dict[str, Any]:
         """Executes the GDPR audit via Perplexity and returns a dict ready for storage."""
@@ -108,7 +116,7 @@ class PerplexityAuditor:
         return audit_json
     
     def __repr__(self):
-        return f"PerplexityAuditor(url='{self.url}', hostname='{self.hostname}')"
+        return f"PerplexityAuditor(api_key={'set' if self.api_key else 'missing'})"
 
 
 

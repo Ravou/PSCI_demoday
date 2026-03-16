@@ -45,8 +45,9 @@ class Facade:
     # =======================================================
     # UTILISATEURS
     # =======================================================
-    def create_user(self, name: str, email: str, password: str, consent_ip: str, is_admin: bool = False) -> dict:
-        user = self.user_repo.create(name, email, password, consent_ip, is_admin)
+    def create_user(self, first_name: str, name: str, email: str, password: str, consent_ip: str,
+                    is_admin: bool = False, consent_text: str = None) -> dict:
+        user = self.user_repo.create(first_name, name, email, password, consent_ip, is_admin, consent_text)
         return user.to_dict()
 
     def get_user(self, user_id: str) -> Optional[dict]:
@@ -106,7 +107,22 @@ class Facade:
     # SECTIONS DU SITE
     # =======================================================
     def get_site_sections(self, site: str) -> List[dict]:
-        return [{"type": "section_example", "content": "Contenu exemple"}]
+        """Retourne les sections scrapées et vectorisées pour un site."""
+        dynamic_data = self.scraper.scrape_dynamic(site)
+        html_text = dynamic_data.get("html_text_snippet", "")
+        if not html_text:
+            return []
+        nlp_output = self.nlp.nlp_pipeline(html_text)
+        sections = []
+        for text in nlp_output.get("snippets", [html_text]):
+            vector = self.embedder.encode(text).tolist()
+            sections.append({
+                "type": "text",
+                "url_source": site,
+                "contenu": text,
+                "nlp": {"vector": vector}
+            })
+        return sections
 
     # =======================================================
     # GESTION DES OUTPUTS TEMPORAIRES
@@ -192,6 +208,9 @@ class Facade:
             timestamp=datetime.now()
         )
 
+        # Nettoyage immédiat après persistance
+        del self.temp_outputs[temp_id]
+
         return audit.to_dict() if audit else None
 
     def list_audits(self, user_id: str) -> List[dict]:
@@ -201,6 +220,9 @@ class Facade:
     def get_audit(self, user_id: str, site: str) -> Optional[dict]:
         audit = self.audit_repo.get_by_user_and_site(user_id, site)
         return audit.to_dict() if audit else None
+
+    def delete_audit(self, user_id: str, site: str) -> bool:
+        return self.audit_repo.delete_by_user_and_site(user_id, site)
 
 
 # =======================================================

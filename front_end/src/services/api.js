@@ -1,116 +1,128 @@
 // src/services/api.js
 const API_BASE_URL = 'http://127.0.0.1:5000/api';
 
-// Configuration des headers par défaut
-const defaultHeaders = {
-  'Content-Type': 'application/json',
+// Helper : headers avec JWT si disponible
+const authHeaders = () => {
+  const token = localStorage.getItem('auth_token');
+  return {
+    'Content-Type': 'application/json',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
 };
 
-// Fonction helper pour gérer les erreurs
+// Helper : gestion des erreurs
 const handleResponse = async (response) => {
   if (!response.ok) {
-    const error = await response.json();
+    const error = await response.json().catch(() => ({}));
     throw new Error(error.error || 'Une erreur est survenue');
   }
   return response.json();
 };
 
+// ======================
 // API User endpoints
+// ======================
 export const userAPI = {
-  // Register un nouvel utilisateur
-  register: async (name, email, password) => {
+  register: async (firstName, name, email, password) => {
     const response = await fetch(`${API_BASE_URL}/users/register`, {
       method: 'POST',
-      headers: defaultHeaders,
+      headers: authHeaders(),
       body: JSON.stringify({
+        first_name: firstName,
         name,
         email,
         password,
-        consent_given: true
-      })
+        consent_given: true,
+      }),
     });
     return handleResponse(response);
   },
 
-  // Login utilisateur
   login: async (email, password) => {
-    const response = await fetch(`${API_BASE_URL}/users/login`, {
+    const response = await fetch(`${API_BASE_URL}/auth/login`, {
       method: 'POST',
-      headers: defaultHeaders,
-      body: JSON.stringify({
-        email,
-        password
-      })
+      headers: authHeaders(),
+      body: JSON.stringify({ email, password }),
     });
     return handleResponse(response);
   },
 
-  // Récupérer tous les utilisateurs
+  getMe: async () => {
+    const response = await fetch(`${API_BASE_URL}/users/me`, {
+      method: 'GET',
+      headers: authHeaders(),
+    });
+    return handleResponse(response);
+  },
+
+  updateMe: async (data) => {
+    const response = await fetch(`${API_BASE_URL}/users/me`, {
+      method: 'PUT',
+      headers: authHeaders(),
+      body: JSON.stringify(data),
+    });
+    return handleResponse(response);
+  },
+
   getAllUsers: async () => {
     const response = await fetch(`${API_BASE_URL}/users/`, {
       method: 'GET',
-      headers: defaultHeaders,
+      headers: authHeaders(),
     });
     return handleResponse(response);
   },
 
-  // Récupérer un utilisateur par ID
   getUserById: async (userId) => {
     const response = await fetch(`${API_BASE_URL}/users/${userId}`, {
       method: 'GET',
-      headers: defaultHeaders,
+      headers: authHeaders(),
     });
     return handleResponse(response);
   },
 
-  // Mettre à jour un utilisateur
-  updateUser: async (userId, name, email, password) => {
-    const response = await fetch(`${API_BASE_URL}/users/${userId}`, {
-      method: 'PUT',
-      headers: defaultHeaders,
-      body: JSON.stringify({
-        name,
-        email,
-        password,
-        consent_given: true
-      })
-    });
-    return handleResponse(response);
-  },
-
-  // Supprimer un utilisateur
   deleteUser: async (userId) => {
     const response = await fetch(`${API_BASE_URL}/users/${userId}`, {
       method: 'DELETE',
-      headers: defaultHeaders,
+      headers: authHeaders(),
     });
     return handleResponse(response);
-  }
+  },
 };
 
-// API Audit endpoints (à développer plus tard)
+// ======================
+// API Audit endpoints
+// ======================
 export const auditAPI = {
-  createAudit: async (userId, siteUrl, consentText) => {
-    const response = await fetch(`${API_BASE_URL}/audit/${userId}/audits`, {
+  createAudit: async (target, runPerplexity = true) => {
+    const response = await fetch(`${API_BASE_URL}/audit/audits`, {
       method: 'POST',
-      headers: defaultHeaders,
-      body: JSON.stringify({
-        site_url: siteUrl,
-        consent_text: consentText,
-        run_nlp: true,
-        run_semantic_matching: true,
-        use_perplexity: false
-      })
+      headers: authHeaders(),
+      body: JSON.stringify({ target, run_perplexity: runPerplexity }),
     });
     return handleResponse(response);
   },
 
-  getAllAudits: async (userId) => {
-    const response = await fetch(`${API_BASE_URL}/audit/${userId}/audits`, {
+  getAudits: async () => {
+    const response = await fetch(`${API_BASE_URL}/audit/audits`, {
       method: 'GET',
-      headers: defaultHeaders,
+      headers: authHeaders(),
     });
     return handleResponse(response);
-  }
-};
+  },
 
+  getAudit: async (site) => {
+    const response = await fetch(`${API_BASE_URL}/audit/audits/${encodeURIComponent(site)}`, {
+      method: 'GET',
+      headers: authHeaders(),
+    });
+    return handleResponse(response);
+  },
+
+  deleteAudit: async (site) => {
+    const response = await fetch(`${API_BASE_URL}/audit/audits/${encodeURIComponent(site)}`, {
+      method: 'DELETE',
+      headers: authHeaders(),
+    });
+    return handleResponse(response);
+  },
+};

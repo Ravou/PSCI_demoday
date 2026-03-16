@@ -92,14 +92,10 @@ class SingleAudit(Resource):
     def delete(self, site):
         """Delete an audit for a specific site"""
         current_user_id = get_jwt_identity()
-        audits = facade.list_audits(current_user_id)
-
-        for audit in audits:
-            if audit['site'] == site:
-                audits.remove(audit)
-                return {'message': 'Audit deleted successfully'}, 200
-
-        return {'error': 'Audit not found'}, 404
+        deleted = facade.delete_audit(current_user_id, site)
+        if not deleted:
+            return {'error': 'Audit not found'}, 404
+        return {'message': 'Audit deleted successfully'}, 200
 
     def options(self, site):
         """Handle preflight CORS requests"""

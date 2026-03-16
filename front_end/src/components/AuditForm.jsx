@@ -17,7 +17,7 @@ const AuditForm = () => {
     setLoading(true);
 
     try {
-      const token = localStorage.getItem('token');
+      const token = localStorage.getItem('auth_token');
 
       if (!token) {
         setError('Utilisateur non authentifié');

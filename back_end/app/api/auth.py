@@ -1,6 +1,9 @@
 from flask_restx import Namespace, Resource, fields
 from flask_jwt_extended import create_access_token
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
 from app.service.facade import facade
+from app import limiter
 
 api = Namespace('auth', description='Authentication operations')
 
@@ -12,6 +15,7 @@ login_model = api.model('Login', {
 
 @api.route('/login')
 class Login(Resource):
+    @limiter.limit("5 per minute")  # Limit to 5 login attempts per minute per IP
     @api.expect(login_model)
     def post(self):
         """Authenticate user and return a JWT token"""

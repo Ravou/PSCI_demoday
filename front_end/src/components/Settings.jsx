@@ -1,7 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
+import zxcvbn from 'zxcvbn';
 import './Settings.css';
+
+const SCORE_LABELS = ['Très faible', 'Faible', 'Moyen', 'Fort', 'Très fort'];
+const SCORE_COLORS = ['#e53e3e', '#dd6b20', '#d69e2e', '#38a169', '#2b6cb0'];
 
 const Settings = () => {
   const [activeTab, setActiveTab] = useState('profile'); // profile, password, audits
@@ -15,6 +19,7 @@ const Settings = () => {
   // Form states
   const [profileData, setProfileData] = useState({ name: '', email: '' });
   const [passwordData, setPasswordData] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
+  const [passwordStrength, setPasswordStrength] = useState(null);
 
   // Load user data on mount
   useEffect(() => {
@@ -88,8 +93,9 @@ const Settings = () => {
       return;
     }
 
-    if (passwordData.newPassword.length < 6) {
-      setError('Password must be at least 6 characters');
+    const pwdPattern = /^(?=.*[A-Za-z])(?=.*\d)(?=.*[\W_]).{12,}$/;
+    if (!pwdPattern.test(passwordData.newPassword)) {
+      setError('Le mot de passe doit comporter au moins 12 caractères, dont une lettre, un chiffre et un caractère spécial.');
       return;
     }
 
@@ -167,11 +173,48 @@ const Settings = () => {
                 </div>
                 <div className="form-group">
                   <label htmlFor="newPassword">New Password</label>
-                  <input type="password" id="newPassword" value={passwordData.newPassword} onChange={(e) => setPasswordData({ ...passwordData, newPassword: e.target.value })} placeholder="••••••••" minLength="6" required />
+                  <input
+                    type="password"
+                    id="newPassword"
+                    value={passwordData.newPassword}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setPasswordData({ ...passwordData, newPassword: val });
+                      setPasswordStrength(val.length > 0 ? zxcvbn(val) : null);
+                    }}
+                    placeholder="••••••••"
+                    minLength="12"
+                    required
+                  />
+                  {passwordStrength !== null && (
+                    <div style={{ marginTop: '8px' }}>
+                      <div style={{ display: 'flex', gap: '4px', marginBottom: '4px' }}>
+                        {[0, 1, 2, 3, 4].map((i) => (
+                          <div key={i} style={{
+                            flex: 1,
+                            height: '6px',
+                            borderRadius: '3px',
+                            backgroundColor: i <= passwordStrength.score
+                              ? SCORE_COLORS[passwordStrength.score]
+                              : 'rgba(0,0,0,0.1)',
+                            transition: 'background-color 0.3s'
+                          }} />
+                        ))}
+                      </div>
+                      <p style={{ fontSize: '0.8rem', color: SCORE_COLORS[passwordStrength.score], margin: 0 }}>
+                        Force : <strong>{SCORE_LABELS[passwordStrength.score]}</strong>
+                        {passwordStrength.feedback.suggestions.length > 0 && (
+                          <span style={{ color: '#666' }}>
+                            {' — '}{passwordStrength.feedback.suggestions[0]}
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                  )}
                 </div>
                 <div className="form-group">
                   <label htmlFor="confirmPassword">Confirm New Password</label>
-                  <input type="password" id="confirmPassword" value={passwordData.confirmPassword} onChange={(e) => setPasswordData({ ...passwordData, confirmPassword: e.target.value })} placeholder="••••••••" minLength="6" required />
+                  <input type="password" id="confirmPassword" value={passwordData.confirmPassword} onChange={(e) => setPasswordData({ ...passwordData, confirmPassword: e.target.value })} placeholder="••••••••" minLength="12" required />
                 </div>
                 <div className="form-actions">
                   <button type="submit" className="btn btn-primary" disabled={loading}>{loading ? 'Updating...' : 'Update Password'}</button>

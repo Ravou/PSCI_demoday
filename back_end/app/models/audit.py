@@ -40,12 +40,26 @@ class Audit(BaseModel):
         ) or datetime.utcnow()
 
     def to_dict(self) -> dict:
+        content = self.content or {}
+        perplexity_report = content.get("perplexity_report")
+
+        # Calcul du score : moyenne des scores dans le rapport Perplexity si présent
+        score = 0
+        if isinstance(perplexity_report, list) and perplexity_report:
+            scores = [item.get("score", 0) for item in perplexity_report if isinstance(item, dict)]
+            score = round(sum(scores) / len(scores)) if scores else 0
+
+        # Statut : completed si rapport présent, in_progress sinon
+        status = "completed" if perplexity_report else "in_progress"
+
         return {
             "id": str(self.id),
             "user_id": str(self.user_id),
             "site": self.site,
-            "content": self.content,
+            "content": content,
             "timestamp": self.timestamp.isoformat() if self.timestamp else None,
+            "score": score,
+            "status": status,
         }
 
     @classmethod

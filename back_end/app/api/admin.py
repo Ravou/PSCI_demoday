@@ -9,7 +9,8 @@ api = Namespace('admin', description='Admin operations')
 # Models for Swagger / Validation
 # -------------------------------
 admin_user_model = api.model('AdminUser', {
-    'name': fields.String(required=True, description='Full name of the user'),
+    'first_name': fields.String(required=True, description='Prénom'),
+    'name': fields.String(required=True, description='Nom de famille'),
     'email': fields.String(required=True, description='Email address'),
     'password': fields.String(required=True, description='Password')
 })
@@ -40,10 +41,11 @@ class AdminUserCreate(Resource):
         if not claims.get('is_admin', False):
             return {'error': 'Admin privileges required'}, 403
 
-        data = request.json
+        data = api.payload
+        first_name = data.get('first_name', '')
+        name = data.get('name')
         email = data.get('email')
         password = data.get('password')
-        name = data.get('name')
 
         if not email or not password or not name:
             return {'error': 'name, email and password are required'}, 400
@@ -51,8 +53,14 @@ class AdminUserCreate(Resource):
         if facade.get_user_by_email(email):
             return {'error': 'Email already registered'}, 400
 
-        user = facade.create_user(name=name, email=email, password=password, consent_ip='admin_panel')
-        return {'id': user.id, 'email': user.email, 'name': user.name}, 201
+        user = facade.create_user(
+            first_name=first_name,
+            name=name,
+            email=email,
+            password=password,
+            consent_ip='admin_panel'
+        )
+        return {'id': user['id'], 'email': user['email'], 'name': user['name']}, 201
 
 
 @api.route('/users/<string:user_id>')
@@ -70,23 +78,26 @@ class AdminUserModify(Resource):
         if not user:
             return {'error': 'User not found'}, 404
 
-        data = request.json
-        email = data.get('email')
-        name = data.get('name')
-        password = data.get('password')
+        data = api.payload
+        update_data = {}
 
+        email = data.get('email')
         if email:
             existing_user = facade.get_user_by_email(email)
-            if existing_user and existing_user.id != user_id:
+            if existing_user and existing_user['id'] != user_id:
                 return {'error': 'Email already in use'}, 400
-            user.email = email
+            update_data['email'] = email
 
-        if name:
-            user.name = name
-        if password:
-            user._password_hash = user._hash_password(password)
+        if data.get('name'):
+            update_data['name'] = data['name']
+        if data.get('password'):
+            update_data['password'] = data['password']
 
-        return {'message': 'User updated successfully', 'user': user.to_dict()}, 200
+        updated = facade.user_repo.update_user(user_id, update_data)
+        if not updated:
+            return {'error': 'Update failed'}, 500
+
+        return {'message': 'User updated successfully', 'user': updated.to_dict()}, 200
 
 
 # -------------------------------
@@ -103,7 +114,7 @@ class AdminAuditCreate(Resource):
         if not claims.get('is_admin', False):
             return {'error': 'Admin privileges required'}, 403
 
-        data = request.json
+        data = api.payload
         user_id = data.get('user_id')
         site = data.get('site')
         run_perplexity = data.get('run_perplexity', True)
@@ -113,9 +124,9 @@ class AdminAuditCreate(Resource):
 
         audit = facade.create_audit(user_id, site, run_perplexity=run_perplexity)
         if not audit:
-            return {'error': 'Audit creation failed'}, 404
+            return {'error': 'Audit creation failed'}, 500
 
-        return {'message': 'Audit created successfully', 'audit': audit.to_dict()}, 201
+        return {'message': 'Audit created successfully', 'audit': audit}, 201
 
 
 @api.route('/audits/<string:user_id>/<string:site>')
@@ -133,12 +144,15 @@ class AdminAuditModify(Resource):
         if not audit:
             return {'error': 'Audit not found'}, 404
 
-        data = request.json
+        data = api.payload
         new_site = data.get('site', site)
         run_perplexity = data.get('run_perplexity', True)
 
         updated_audit = facade.create_audit(user_id, new_site, run_perplexity=run_perplexity)
-        return {'message': 'Audit updated successfully', 'audit': updated_audit.to_dict()}, 200
+        if not updated_audit:
+            return {'error': 'Audit update failed'}, 500
+
+        return {'message': 'Audit updated successfully', 'audit': updated_audit}, 200
 
     @api.doc(security='Bearer Auth')
     @jwt_required()

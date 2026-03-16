@@ -4,7 +4,7 @@ import math
 import torch
 import requests
 from unidecode import unidecode
-from langdetect import detect, DetectorFactory
+from langdetect import detect, DetectorFactory, LangDetectException
 from nltk.tokenize import word_tokenize
 from transformers import pipeline, AutoTokenizer, AutoModel
 import nltk
@@ -100,7 +100,7 @@ class NLPPreprocessor:
             return "unknown"
         try:
             return detect(text)
-        except:
+        except LangDetectException:
             doc = nlp_fallback(text)
             return getattr(doc, "lang_", "unknown")
 
@@ -153,6 +153,11 @@ class NLPPreprocessor:
         }
 
     def vectorize_text(self, text: str):
+        if not hasattr(self, "tokenizer") or not hasattr(self, "model"):
+            raise RuntimeError(
+                "Le modèle HuggingFace n'est pas initialisé (mode Perplexity actif). "
+                "Utilisez SentenceTransformer directement pour vectoriser en mode Perplexity."
+            )
         inputs = self.tokenizer(text, return_tensors="pt", truncation=True, padding=True)
         with torch.no_grad():
             embeddings = self.model(**inputs).last_hidden_state.mean(dim=1).squeeze()
@@ -172,80 +177,87 @@ class NLPPreprocessor:
     # ------------------
     def parse_perplexity_output(self, nlp_output: dict):
         """
-        Parse le champ 'analysis' et retourne un dict exploitable
+        Parse le champ 'analysis' et retourne un dict exploitable.
+        Gère le cas où Perplexity entoure le JSON de balises markdown (```json ... ```).
         """
         analysis_text = nlp_output.get("analysis", "{}")
+        # Nettoyer les blocs markdown éventuels : ```json ... ```
+        cleaned = re.sub(r"```(?:json)?\s*(.*?)\s*```", r"\1", analysis_text, flags=re.DOTALL)
         try:
-            parsed = json.loads(analysis_text)
+            parsed = json.loads(cleaned)
         except json.JSONDecodeError:
             parsed = {}
         return parsed
 
-    def nlp_sections_for_matching(self, nlp_output: dict, url: str):
+    def nlp_sections_for_matching(self, nlp_output: dict, url: str, embedder=None):
         """
-        Crée des sections utilisables par SemanticMatcher
+        Crée des sections utilisables par SemanticMatcher.
+        embedder : SentenceTransformer optionnel, utilisé en mode Perplexity.
         """
         parsed = self.parse_perplexity_output(nlp_output)
         sections = []
 
+        def get_vector(text: str):
+            if embedder is not None:
+                return embedder.encode(text).tolist()
+            return self.vectorize_text(text).tolist()
+
         # Résumé
         summary_text = parsed.get("summary", "")
         if summary_text.strip():
-            vector = self.vectorize_text(summary_text).tolist()
             sections.append({
                 "type": "text",
                 "url_source": url,
                 "contenu": summary_text,
                 "nlp": {
                     "model": nlp_output.get("model"),
-                    "vector": vector
+                    "vector": get_vector(summary_text)
                 }
             })
 
         # Recommandations
         for rec in parsed.get("recommendations", []):
             if rec.strip():
-                vector = self.vectorize_text(rec).tolist()
                 sections.append({
                     "type": "text",
                     "url_source": url,
                     "contenu": rec,
                     "nlp": {
                         "model": nlp_output.get("model"),
-                        "vector": vector
+                        "vector": get_vector(rec)
                     }
                 })
 
         # Texte complet
         full_text = f"{summary_text} {' '.join(parsed.get('recommendations', []))}".strip()
         if full_text:
-            vector = self.vectorize_text(full_text).tolist()
             sections.append({
                 "type": "text",
                 "url_source": url,
                 "contenu": full_text,
                 "nlp": {
                     "model": nlp_output.get("model"),
-                    "vector": vector
+                    "vector": get_vector(full_text)
                 }
             })
 
         return sections
 
-    def build_site_data(self, nlp_outputs: list):
+    def build_site_data(self, nlp_outputs: list, embedder=None):
         """
-        Construit un dictionnaire site_data prêt pour SemanticMatcher
+        Construit un dictionnaire site_data prêt pour SemanticMatcher.
+        embedder : SentenceTransformer optionnel pour le mode Perplexity.
         """
         site_data = []
         for entry in nlp_outputs:
             url = entry.get("url", "unknown_url")
-            sections = self.nlp_sections_for_matching(entry, url)
+            sections = self.nlp_sections_for_matching(entry, url, embedder=embedder)
             site_data.append({
                 "url": url,
                 "sections": sections
             })
         return site_data
-    
-    def __repr__(self):
-        return f"NLPPreprocessor(url='{self.url}', hostname='{self.hostname}')"
 
+    def __repr__(self):
+        mode = "Perplexity" if self.has_pplx else "HuggingFace"
+        return f"NLPPreprocessor(mode='{mode}')"

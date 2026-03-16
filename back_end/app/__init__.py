@@ -1,3 +1,4 @@
+import os
 from flask import Flask, redirect
 from flask_sqlalchemy import SQLAlchemy
 from flask_restx import Api
@@ -5,21 +6,35 @@ from flask_bcrypt import Bcrypt
 from flask_cors import CORS
 from flask_jwt_extended import JWTManager
 from flask_migrate import Migrate
-from config import config 
+from config import config
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
 
 bcrypt = Bcrypt()
 jwt = JWTManager()
 db = SQLAlchemy()
 migrate = Migrate()
 
-def create_app(config_name="development"):
+limiter = Limiter(
+    key_func=get_remote_address,
+    default_limits=[]
+)
+
+def create_app(config_name=None):
+    if config_name is None:
+        config_name = os.getenv("FLASK_ENV", "development")
+
     app = Flask(__name__)
     config_class = config.get(config_name, config['default'])
     app.config.from_object(config_class)
 
+    limiter.init_app(app)
+
+    # CORS : origins restreints (ne pas utiliser * avec credentials)
+    allowed_origins = os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")
     CORS(app, resources={
         r"/api/*": {
-            "origins": "*",
+            "origins": allowed_origins,
             "methods": ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
             "allow_headers": ["Content-Type", "Authorization"],
             "supports_credentials": True
@@ -65,12 +80,5 @@ def create_app(config_name="development"):
     @app.route('/')
     def index():
         return redirect('/api/')
-
-    @app.after_request
-    def after_request(response):
-        response.headers.add('Access-Control-Allow-Origin', '*')
-        response.headers.add('Access-Control-Allow-Headers', 'Content-Type,Authorization')
-        response.headers.add('Access-Control-Allow-Methods', 'GET,PUT,POST,DELETE,OPTIONS')
-        return response
 
     return app

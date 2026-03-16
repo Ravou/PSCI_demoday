@@ -90,13 +90,16 @@ class UserRepository(SQLAlchemyRepository):
     def __init__(self):
         super().__init__(User)
 
-    def create(self, name: str, email: str, password: str, consent_ip: str, is_admin: bool = False) -> User:
+    def create(self, first_name: str, name: str, email: str, password: str, consent_ip: str,
+               is_admin: bool = False, consent_text: str = None) -> User:
         user = User(
+            first_name=first_name,
             name=name,
             email=email,
             password=password,
             consent_ip=consent_ip,
-            is_admin=is_admin
+            is_admin=is_admin,
+            consent_text=consent_text
         )
         return self.add(user)
 
@@ -125,13 +128,13 @@ class UserRepository(SQLAlchemyRepository):
         return user
 
     def delete_user(self, user_id: str, archive_consent: bool = True) -> bool:
-        user = self.get(user_id)
-        if not user:
-            return False
-        if archive_consent:
-            archived_data = user.archive_consent()
-            # Ici tu peux sauvegarder archived_data si besoin
         with Session(engine) as session:
+            user = session.get(User, user_id)
+            if not user:
+                return False
+            if archive_consent:
+                # archive_consent() accède aux attributs avant suppression
+                user.archive_consent()
             session.delete(user)
             session.commit()
         return True
@@ -159,3 +162,12 @@ class AuditRepository(SQLAlchemyRepository):
     def list_by_user(self, user_id: str) -> List[Audit]:
         with Session(engine) as session:
             return session.query(Audit).filter_by(user_id=user_id).all()
+
+    def delete_by_user_and_site(self, user_id: str, site: str) -> bool:
+        with Session(engine) as session:
+            audit = session.query(Audit).filter_by(user_id=user_id, site=site).first()
+            if not audit:
+                return False
+            session.delete(audit)
+            session.commit()
+            return True
